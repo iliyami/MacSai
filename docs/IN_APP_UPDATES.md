@@ -62,9 +62,13 @@ into command arguments, or distribute it with an archive.
 3. Build/publish the stable release through the existing **Release** workflow,
    then finish editing its GitHub release notes. The app/DMG is already signed,
    notarized and publicly downloadable at this point. **A new latest stable
-   release has no appcast until the next required step succeeds.** If using
-   `/releases/latest/download/appcast.xml`, clients may temporarily find no feed;
-   they fail closed and can retry. Plan the release/curation/publication window.
+   release does not offer itself until the next required step succeeds.**
+   Release attaches an untouched copy of the previous latest release's signed
+   `appcast.xml`, so `/releases/latest/download/appcast.xml` keeps answering and
+   clients report no update instead of failing to load the feed (#278). If the
+   previous release had no appcast, the URL returns 404 until the next step
+   runs. Run it soon after curation: the job waits for the `sparkle-release`
+   reviewer, and a waiting run is cancelled after 30 days.
 4. Run **Publish curated update feed** (`publish-update-feed.yml`) manually from
    `main`, enter the current published stable `vX.Y.Z` tag, and have the required
    reviewer approve the `sparkle-release` deployment. This is required for

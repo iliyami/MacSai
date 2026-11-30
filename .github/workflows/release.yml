@@ -173,11 +173,49 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # A new stable release becomes /releases/latest the moment it is created,
+      # but its own curated appcast comes later (Publish curated update feed).
+      # Attach the current latest release's signed appcast so the feed URL keeps
+      # answering in between instead of returning 404 (#278). Its bytes are
+      # copied untouched, so the signature still verifies; it lists the previous
+      # version, so clients see "up to date" until the new feed is promoted.
+      # RUNNER_TEMP, not .build: .build is cached and would carry a stale feed.
+      - name: Carry the previous signed appcast forward
+        id: carried_feed
+        if: steps.version.outputs.prerelease == 'false' && vars.SPARKLE_FEED_URL != ''
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          DIR="$RUNNER_TEMP/carried-feed"
+          rm -rf "$DIR" && mkdir -p "$DIR"
+          LATEST="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" -q .tag_name 2>/dev/null || true)"
+          if [ -z "$LATEST" ] || [ "$LATEST" = "$TAG" ]; then
+            echo "No earlier latest release to carry a feed from."
+            exit 0
+          fi
+          # The exact asset name only; recoverable backups are appcast-previous-*.xml.
+          if ! gh release download "$LATEST" --repo "$GITHUB_REPOSITORY" --pattern appcast.xml --dir "$DIR"; then
+            echo "::warning::$LATEST has no appcast.xml; the feed URL returns 404 until Publish curated update feed runs."
+            exit 0
+          fi
+          FEED="$DIR/appcast.xml"
+          if [ -s "$FEED" ] && grep -q "<rss" "$FEED" && grep -q "sparkle-signatures" "$FEED"; then
+            echo "path=$FEED" >> "$GITHUB_OUTPUT"
+            echo "Carrying the signed appcast from $LATEST forward."
+          else
+            echo "::warning::$LATEST appcast.xml is not a signed feed; not carrying it forward."
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Create release
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           TAG="${{ steps.version.outputs.tag }}"
           ASSETS=(".build/MacSai-${VERSION}.dmg")
+          CARRIED_FEED="${{ steps.carried_feed.outputs.path }}"
+          if [ "${{ steps.version.outputs.prerelease }}" = "false" ] && [ -n "$CARRIED_FEED" ]; then
+            ASSETS+=("$CARRIED_FEED")
+          fi
 
           if [ "${{ steps.version.outputs.prerelease }}" = "true" ]; then
             gh release create "$TAG" \
@@ -241,7 +279,7 @@ jobs:
         if: steps.version.outputs.prerelease == 'false' && vars.SPARKLE_FEED_URL != ''
         run: |
           echo "Curate the published release notes, then run Publish curated update feed for this stable tag." >> "$GITHUB_STEP_SUMMARY"
-          echo "The new latest release has no appcast until that required step succeeds. Do not rerun Release to edit the feed." >> "$GITHUB_STEP_SUMMARY"
+          echo "Until that required step succeeds, the new latest release serves the previous release's signed appcast (if one existed), so clients report no update. Do not rerun Release to edit the feed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Update Homebrew cask in tap repo
         if: steps.version.outputs.prerelease != 'true'
