@@ -78,6 +78,13 @@ struct ContentView: View {
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
             }
+            // On every module, not only Smart Scan and System Junk. Where no
+            // module added an item the window dropped its toolbar, the title
+            // bar shrank on each switch, and the sidebar list ran up under
+            // the window buttons (#280). One fixed item keeps the bar stable.
+            .toolbar {
+                ToolbarItem { CleanupPermissionsButton() }
+            }
             .toolbarBackground(.hidden, for: .windowToolbar)
             .environment(\.layoutDirection, contentDirection)
         }

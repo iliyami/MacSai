@@ -30,6 +30,7 @@ final class MenuStatsModel {
     private let devicesCollector = ConnectedDevicesCollector()
     private let tipsEngine = TipsEngine()
     private let healthMonitor = HealthMonitor()
+    private let purgeableProbe = PurgeableSpaceProbe()
 
     private var pollingTask: Task<Void, Never>?
     private var tickCount = 0
@@ -56,7 +57,19 @@ final class MenuStatsModel {
             // Assign each metric the moment it's ready, each fenced with a
             // timeout so one wedged syscall can't blank the panel: the loop
             // keeps going and the last-known value stays on screen.
-            if let s = await timed("stats", budget: .seconds(2), { await self.statsCollector.collect() }) {
+            // Purgeable space changes slowly and its read can be slow, so take
+            // it about every 15 s, fenced like the rest. Until the first read
+            // lands (or if it never does) the disk number is plain statfs.
+            if tickCount % 5 == 0 {
+                _ = await timed("purgeable", budget: .seconds(3), { await self.purgeableProbe.refresh() })
+            }
+            if var s = await timed("stats", budget: .seconds(2), { await self.statsCollector.collect() }) {
+                // Count purgeable space as free, like Finder and System
+                // Settings (#281). Applying the cached amount to each fresh
+                // statfs reading keeps the number live between probe reads.
+                if let purgeable = purgeableProbe.lastKnown {
+                    s.diskFree = DiskUsage(total: s.diskTotal, free: s.diskFree).addingPurgeable(purgeable).free
+                }
                 stats = s
                 await healthMonitor.evaluate(stats: s)
             }
