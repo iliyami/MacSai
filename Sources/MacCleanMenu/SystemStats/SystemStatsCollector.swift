@@ -13,7 +13,10 @@ public actor SystemStatsCollector {
         public let memoryPressure: Double
         public let swapUsed: UInt64
         public let diskTotal: UInt64
-        public let diskFree: UInt64
+        /// Free space on the startup disk. The collector fills it from
+        /// `statfs`; MenuStatsModel adds purgeable space so it matches
+        /// System Settings (#281).
+        public internal(set) var diskFree: UInt64
         public let batteryLevel: Double?
         public let batteryHealth: Double?
         public let batteryIsCharging: Bool
@@ -175,14 +178,12 @@ public actor SystemStatsCollector {
     }
 
     private func getDiskInfo() -> DiskInfo {
-        // Use statfs, not URLResourceValues' .volumeAvailableCapacityForImportant-
-        // UsageKey. That key computes purgeable/reclaimable space and can route
-        // through the storage + Spotlight metadata machinery, which is a known
-        // source of indefinite hangs on machines with heavy APFS snapshots or
-        // Time Machine backups. Because this collector runs serially on a
-        // background actor and gates the whole menu-bar panel, one such hang
-        // pins the UI on its loading spinner forever (issue #78). statfs is a
-        // fast, purely in-kernel call with no such dependency.
+        // statfs, not URLResourceValues' .volumeAvailableCapacityForImportant-
+        // UsageKey: statfs is a fast in-kernel call, and this actor runs every
+        // step serially, so one slow storage-services call here would stall
+        // the CPU, memory and battery numbers with it. statfs leaves out
+        // purgeable space; MenuStatsModel adds it back from
+        // PurgeableSpaceProbe, which reads the slower key on its own (#281).
         var fs = statfs()
         guard statfs("/", &fs) == 0 else {
             return DiskInfo(total: 0, free: 0)

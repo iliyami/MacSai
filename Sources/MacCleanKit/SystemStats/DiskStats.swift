@@ -12,11 +12,27 @@ public struct DiskUsage: Sendable, Equatable {
 
     /// Build from raw `statfs` fields, where capacities are reported as block
     /// counts that must be scaled by the filesystem block size. The menu-bar
-    /// collector uses `statfs("/")` for the live disk number specifically
-    /// because it never consults the purgeable-space / Spotlight machinery that
-    /// `.volumeAvailableCapacityForImportantUsageKey` does (issue #78 hang).
+    /// collector reads `statfs("/")` every tick because it is a fast in-kernel
+    /// call. It leaves out purgeable space, which ``PurgeableSpaceProbe`` adds
+    /// back from a separate, fenced read (#281).
     public static func fromStatfs(blocks: UInt64, availableBlocks: UInt64, blockSize: UInt64) -> DiskUsage {
         DiskUsage(total: blocks &* blockSize, free: availableBlocks &* blockSize)
+    }
+
+    /// Space macOS frees on demand (local Time Machine snapshots, iCloud files
+    /// it can download again, caches): the gap between the free space Finder
+    /// and System Settings show (`volumeAvailableCapacityForImportantUsage`)
+    /// and the unallocated blocks `statfs` reports, read at the same moment.
+    public static func purgeableBytes(availableForImportantUsage: UInt64, statfsFree: UInt64) -> UInt64 {
+        availableForImportantUsage > statfsFree ? availableForImportantUsage - statfsFree : 0
+    }
+
+    /// This usage with `purgeable` bytes counted as free, the way System
+    /// Settings counts them. Saturates instead of overflowing; `init` clamps
+    /// the result to the volume size.
+    public func addingPurgeable(_ purgeable: UInt64) -> DiskUsage {
+        let (sum, overflow) = free.addingReportingOverflow(purgeable)
+        return DiskUsage(total: total, free: overflow ? .max : sum)
     }
 
     public var used: UInt64 { total >= free ? total - free : 0 }
