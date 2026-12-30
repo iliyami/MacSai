@@ -613,6 +613,16 @@ final class LocalizationTests: AppLanguageTestCase {
         XCTAssertEqual(L10n.tr("清空废纸篓", "Empty Trash", "?"), "Çöp Sepetini Boşalt")
     }
 
+    func testTurkishUsesOneTermPerConcept() {
+        AppLanguage.current = .tr
+        XCTAssertEqual(L10n.tr("这次清理，你没花一分钱。", "That cleanup cost you nothing.", "?"), "Bu temizleme için tek kuruş ödemediniz.")
+        XCTAssertEqual(L10n.tr("无法读取权限数据库", "Couldn't read the permission database", "?"), "İzin veri tabanı okunamadı")
+        XCTAssertEqual(L10n.tr("重建启动服务", "Rebuild Launch Services", "?"), "Launch Services veri tabanını yeniden oluştur")
+        XCTAssertEqual(L10n.tr("Docker Desktop 磁盘映像", "Docker Desktop disk image", "?"), "Docker Desktop disk görüntüsü")
+        XCTAssertTrue(L10n.tr("用于设备间复制粘贴的临时文件副本；清理前请检查。", "?", "?").hasPrefix("Aygıtlar arasında"))
+        XCTAssertTrue(L10n.tr("原始文件会保留。年龄不代表未使用：请先完成复制和设备间传输。清理可能中断待执行的粘贴。", "?", "?").contains("aygıtlar arası"))
+    }
+
     func testSupportCardIsTranslatedInEveryLanguage() {
         let expected: [AppLanguage: String] = [
             .de: "Spendier mir einen Kaffee",
